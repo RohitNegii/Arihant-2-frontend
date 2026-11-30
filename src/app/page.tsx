@@ -121,7 +121,7 @@ function CollectionFinale() {
         {/* Ambient Atmospheric Halo Glow */}
         <div className="absolute -inset-4 sm:-inset-8 bg-radial from-verdant-gold/25 via-verdant-gold/5 to-transparent blur-3xl -z-10 rounded-full pointer-events-none" />
 
-        <div className="finale-card relative rounded-3xl border border-verdant-gold/45 bg-[#FAF6F0]/95 md:bg-[#FAF6F0]/92 backdrop-blur-2xl shadow-[0_24px_70px_rgba(53,30,40,0.18),0_0_40px_rgba(200,169,106,0.12)] p-5 sm:p-8 md:p-10 text-center overflow-hidden">
+        <div className="finale-card relative rounded-3xl border border-verdant-gold/45 bg-[#FAF6F0]/95 md:bg-[#FAF6F0]/94 backdrop-blur-md shadow-[0_24px_70px_rgba(53,30,40,0.18),0_0_40px_rgba(200,169,106,0.12)] p-5 sm:p-8 md:p-10 text-center overflow-hidden">
           
           {/* Heritage Golden Corner Accents */}
           <span className="absolute top-3.5 left-3.5 w-3.5 h-3.5 sm:w-4 sm:h-4 border-t-2 border-l-2 border-verdant-gold/60 rounded-tl-sm pointer-events-none" />
@@ -245,21 +245,38 @@ export default function Home() {
   const [inFooter, setInFooter] = useState(false);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const progressTextRef = useRef<HTMLSpanElement>(null);
+  const lastZoneRef = useRef(0);
+  const lastFinaleRef = useRef(false);
+  const lastFooterRef = useRef(false);
 
   useEffect(() => {
     const handleScroll = () => {
       const progress = journeyProgress();
 
       if (progressBarRef.current) {
-        progressBarRef.current.style.width = `${progress * 100}%`;
+        progressBarRef.current.style.transform = `scaleX(${progress})`;
       }
       if (progressTextRef.current) {
         progressTextRef.current.textContent = `${Math.round(progress * 100)}%`;
       }
 
-      setActiveZone(Math.min(Math.floor(progress * ZONE_COUNT), ZONE_COUNT - 1));
-      setAtFinale(progress >= FINALE_AT);
-      setInFooter(window.scrollY - journeySpan() > window.innerHeight * FOOTER_AT);
+      const nextZone = Math.min(Math.floor(progress * ZONE_COUNT), ZONE_COUNT - 1);
+      if (nextZone !== lastZoneRef.current) {
+        lastZoneRef.current = nextZone;
+        setActiveZone(nextZone);
+      }
+
+      const nextFinale = progress >= FINALE_AT;
+      if (nextFinale !== lastFinaleRef.current) {
+        lastFinaleRef.current = nextFinale;
+        setAtFinale(nextFinale);
+      }
+
+      const nextFooter = window.scrollY - journeySpan() > window.innerHeight * FOOTER_AT;
+      if (nextFooter !== lastFooterRef.current) {
+        lastFooterRef.current = nextFooter;
+        setInFooter(nextFooter);
+      }
     };
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
@@ -461,11 +478,11 @@ export default function Home() {
         <AnimatePresence mode="wait">
           <motion.div
             key={activeZone}
-            initial={{ opacity: 0, x: -30, filter: "blur(8px)" }}
-            animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, x: 30, filter: "blur(8px)" }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="story-card glass-effect-gold p-4 sm:p-8 md:p-10 rounded-3xl border border-verdant-gold/30 bg-gradient-to-br from-[var(--color-background)]/85 to-[var(--color-background)]/70 shadow-[0_8px_40px_rgba(200,169,106,0.18)] text-left"
+            initial={{ opacity: 0, x: -30 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 30 }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="story-card glass-effect-gold p-4 sm:p-8 md:p-10 rounded-3xl border border-verdant-gold/30 bg-gradient-to-br from-[var(--color-background)]/88 to-[var(--color-background)]/76 shadow-[0_8px_40px_rgba(200,169,106,0.18)] text-left"
           >
             {currentZone.chapter ? (
               <div className="flex items-center gap-3 mb-2 sm:mb-3">
@@ -656,8 +673,8 @@ export default function Home() {
         <div className="w-20 md:w-32 h-px bg-[var(--color-accent)]/10 rounded-full overflow-hidden">
           <div
             ref={progressBarRef}
-            className="h-full bg-verdant-gold shadow-[0_0_8px_var(--color-secondary)]"
-            style={{ width: "0%" }}
+            className="h-full w-full origin-left bg-verdant-gold shadow-[0_0_8px_var(--color-secondary)]"
+            style={{ transform: "scaleX(0)" }}
           />
         </div>
         <span ref={progressTextRef} className="text-verdant-gold font-bold">

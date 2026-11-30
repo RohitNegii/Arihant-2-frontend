@@ -72,12 +72,16 @@ export function BrilliantCutGem({ color = GEM_EMERALD, scale = 1.0, position = [
   );
 }
 
+const _ringWorldPos = new THREE.Vector3();
+
 // --- REUSABLE LUXURY RING COMPONENT ---
 export function LuxuryRing({ metalColor = "#C8A96A", gemColor = GEM_EMERALD, position = [0, 0, 0], scale = 1.0 }: { metalColor?: string; gemColor?: string; position?: [number, number, number]; scale?: number }) {
   const groupRef = useRef<THREE.Group>(null);
   
   useFrame((state) => {
     if (!groupRef.current) return;
+    groupRef.current.getWorldPosition(_ringWorldPos);
+    if (Math.abs(state.camera.position.z - _ringWorldPos.z) > 48) return;
     groupRef.current.rotation.y = state.clock.getElapsedTime() * 0.4;
   });
 

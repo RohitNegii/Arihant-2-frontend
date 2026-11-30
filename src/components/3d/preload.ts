@@ -44,8 +44,17 @@ import { quality } from "./quality";
  * `?preload=off` restores the progressive reveal; `?preload=full` is now a
  * no-op kept for symmetry.
  */
+let full: boolean | null = null;
+
 export function fullPreload(): boolean {
-  return false;
+  if (full === null) {
+    if (typeof window === "undefined") {
+      full = false;
+    } else {
+      full = new URLSearchParams(window.location.search).get("preload") !== "off";
+    }
+  }
+  return full;
 }
 
 /* ------------------------------------------------------------------ *
@@ -325,6 +334,12 @@ async function runTexturePreload(signal?: AbortSignal): Promise<void> {
     } catch {
       // A surface that will not draw is the room's problem, not the door's.
     }
-    reportPreload("textures", ++done / builders.length);
+    reportPreload("textures", (++done / builders.length) * 0.6);
+  }
+  await (
+    tex as { waitForProceduralTextures?: (s?: AbortSignal) => Promise<void> }
+  ).waitForProceduralTextures?.(signal);
+  if (!signal?.aborted) {
+    reportPreload("textures", 1);
   }
 }

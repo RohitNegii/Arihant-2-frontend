@@ -6,24 +6,30 @@ import CrestMark from "@/components/global/CrestMark";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { isSceneReady, onSceneReady, setSceneRevealed } from "@/components/3d/scene-ready";
 import {
+  fullPreload,
   isPreloadComplete,
   markPreloadComplete,
   onPreloadComplete,
   onPreloadProgress,
+  preloadAssets,
+  preloadProgress,
 } from "@/components/3d/preload";
 
 const MIN_MS = 700;
-const MAX_FAILSAFE_MS = 3800;
+const FAILSAFE_FULL_MS = 18000;
+const FAILSAFE_FAST_MS = 5000;
 
 export default function LoadingScreen() {
-  const [progress, setProgress] = useState(0);
-  const [isDone, setIsDone] = useState(() => isSceneReady());
+  const full = fullPreload();
+  const [progress, setProgress] = useState(() => (full ? preloadProgress() * 100 : 0));
+  const [isDone, setIsDone] = useState(() => isSceneReady() && (!full || isPreloadComplete()));
   useScrollLock(!isDone);
 
   useEffect(() => {
-    if (isSceneReady()) {
-      setIsDone(true);
-      return;
+    if (isDone) return;
+
+    if (full) {
+      void preloadAssets();
     }
 
     const startedAt = performance.now();
@@ -31,14 +37,18 @@ export default function LoadingScreen() {
     let finishing = false;
     let finishTimer: ReturnType<typeof setTimeout> | undefined;
 
-    // Smoothly advance progress toward 90% while 3D shaders and geometry initialize
+    // Smoothly advance floor progress toward 90% while assets, shaders, and geometry initialize
     const interval = setInterval(() => {
-      setProgress((prev) => (prev >= 90 ? prev : prev + Math.max(0.7, (90 - prev) * 0.1)));
-    }, 75);
+      setProgress((prev) => {
+        const real = full ? preloadProgress() * 100 : 0;
+        const floor = prev >= 90 ? prev : prev + Math.max(0.5, (90 - prev) * 0.06);
+        return Math.min(96, Math.max(prev, real, floor));
+      });
+    }, 90);
 
     const finish = (force = false) => {
       if (finishing) return;
-      if (!force && !isSceneReady()) return;
+      if (!force && (!isSceneReady() || (full && !isPreloadComplete()))) return;
       finishing = true;
       clearInterval(interval);
       setProgress(100);
@@ -51,7 +61,7 @@ export default function LoadingScreen() {
     const unsubscribeReady = onSceneReady(() => finish(false));
     const unsubscribePreload = onPreloadComplete(() => finish(false));
 
-    // Also listen to incremental progress if reported by texture builders
+    // Also listen to incremental progress reported by asset, texture, shader, and warmup phases
     const unsubscribeProgress = onPreloadProgress((p) => {
       setProgress((prev) => Math.max(prev, p * 100));
     });
@@ -60,7 +70,7 @@ export default function LoadingScreen() {
     const failsafe = setTimeout(() => {
       markPreloadComplete();
       finish(true);
-    }, MAX_FAILSAFE_MS);
+    }, full ? FAILSAFE_FULL_MS : FAILSAFE_FAST_MS);
 
     return () => {
       unsubscribeReady();
@@ -70,7 +80,7 @@ export default function LoadingScreen() {
       clearTimeout(failsafe);
       clearTimeout(finishTimer);
     };
-  }, []);
+  }, [full, isDone]);
 
   return (
     <AnimatePresence onExitComplete={() => setSceneRevealed(true)}>

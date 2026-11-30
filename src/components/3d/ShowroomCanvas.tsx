@@ -6,7 +6,6 @@ import {
   Sparkles,
   Environment,
   Lightformer,
-  PerformanceMonitor,
 } from "@react-three/drei";
 import * as THREE from "three";
 
@@ -61,10 +60,11 @@ const MOBILE_PITCH = -0.13;
 function ReadySignal() {
   const frames = useRef(0);
   useFrame(() => {
+    if (FULL_PRELOAD && !isPreloadComplete()) return;
     if (frames.current > 1) return;
     if (++frames.current > 1) {
       markSceneReady();
-      markPreloadComplete();
+      if (!FULL_PRELOAD) markPreloadComplete();
     }
   });
   return null;
@@ -284,28 +284,6 @@ function ResponsiveLens() {
 }
 
 /**
- * Choose a sustainable resolution behind the loader, then keep it fixed.
- * Changing DPR resizes and clears the drawing buffer; repeated up/down changes
- * make the visible scene flash and alternate between sharp and soft edges.
- */
-function AdaptiveResolution({ onDecline }: { onDecline: () => void }) {
-  const reduceResolution = () => {
-    // Only decline after preload has completed and the scene is revealed.
-    // Initial shader compilation during warmup naturally drops frames and must never degrade resolution.
-    if (isPreloadComplete() && isSceneRevealed()) {
-      onDecline();
-    }
-  };
-  return (
-    <PerformanceMonitor
-      flipflops={2}
-      bounds={() => [20, 50]}
-      onDecline={reduceResolution}
-    />
-  );
-}
-
-/**
  * How close the camera is allowed to get on a phone.
  *
  * The travel is 76 to 8 for everyone, but a phone reads every room through a
@@ -337,12 +315,10 @@ function CameraController({ active }: { active: boolean }) {
     const entranceBackoff = TOUCH ? 0 : DESKTOP_ENTRANCE_BACKOFF * THREE.MathUtils.smoothstep(travelled, 64, 76);
     const targetZ = TOUCH ? Math.max(travelled, TOUCH_MIN_Z) : travelled + entranceBackoff;
 
-    state.camera.position.z = needsSnap.current ? targetZ : THREE.MathUtils.damp(
-      state.camera.position.z,
-      targetZ,
-      SCROLL_DAMP,
-      step
-    );
+    state.camera.position.z =
+      needsSnap.current || Math.abs(state.camera.position.z - targetZ) < 0.0005
+        ? targetZ
+        : THREE.MathUtils.damp(state.camera.position.z, targetZ, SCROLL_DAMP, step);
     needsSnap.current = false;
 
     // A fixed viewpoint keeps stone, foliage and metal edges stable at rest.
@@ -372,8 +348,6 @@ function CameraController({ active }: { active: boolean }) {
 }
 
 function ShowroomCanvas({ active, running }: { active: boolean; running: boolean }) {
-  // Use optimal DPR budget ([1, 2] on desktop, [1, Math.min(2.0, panel)] on mobile)
-  const [dpr, setDpr] = useState<number | [number, number]>(Q.dpr);
   const [shown, setShown] = useState(isSceneReady);
 
   useEffect(() => {
@@ -388,16 +362,19 @@ function ShowroomCanvas({ active, running }: { active: boolean; running: boolean
       <Canvas
         frameloop={running ? "always" : "never"}
         camera={{ position: [0, 0.5, INITIAL_CAMERA_Z], fov: 45, near: 0.5, far: Q.far }}
-        dpr={dpr}
+        dpr={Q.dpr}
         gl={{
           antialias: true,
-          alpha: true,
+          alpha: false,
           powerPreference: "high-performance",
+        }}
+        onCreated={({ gl }) => {
+          gl.transmissionResolutionScale = 0.5;
         }}
         shadows={Q.shadows ? "percentage" : false}
       >
+        <color attach="background" args={[P.shell]} />
         <ResponsiveLens />
-        {!TOUCH && <AdaptiveResolution onDecline={() => setDpr(1.5)} />}
         <CameraController active={active} />
 
         <fog attach="fog" args={[P.shell, 8, Q.fogFar]} />
@@ -446,6 +423,7 @@ function ShowroomCanvas({ active, running }: { active: boolean; running: boolean
 
           <StorySection />
 
+          {FULL_PRELOAD && <ScenePrewarm />}
           <ReadySignal />
 
           {/* --- ORIGINAL EXHIBITION (disabled) ---

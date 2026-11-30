@@ -109,11 +109,15 @@ textarea,
 }
 
 .glass-effect-gold {
-  background: rgba(var(--color-background-rgb), 0.7);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(var(--color-background-rgb), 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(var(--color-secondary-rgb), 0.25);
   box-shadow: 0 8px 32px rgba(var(--color-secondary-rgb), 0.05);
+}
+
+.story-card {
+  will-change: transform, opacity;
 }
 
 /* Gold text gradient */

@@ -432,7 +432,8 @@ for (const asset of ASSETS) {
   const at = (size) =>
     sharp(master)
       .resize(size, size)
-      .png({ compressionLevel: 9, palette: true })
+      .ensureAlpha()
+      .png({ compressionLevel: 9 })
       .toBuffer();
 
   for (const { out, size } of FAVICON.png) {

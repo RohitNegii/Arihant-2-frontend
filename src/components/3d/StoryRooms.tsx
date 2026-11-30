@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { Html, Sparkles, useTexture } from "@react-three/drei";
@@ -29,7 +29,7 @@ import {
   SLAB_TILE_D,
 } from "./procedural-textures";
 import { MAX_STEP, quality } from "./quality";
-import { filmAllowed, fullPreload } from "./preload";
+import { filmAllowed, fullPreload, isWarming } from "./preload";
 import { isSceneRevealed } from "./scene-ready";
 import { journeyProgress, sceneInteraction } from "@/store/scroll-store";
 import { useShowroomStore } from "@/store/showroom-store";
@@ -461,14 +461,16 @@ function TextPlane({
     draw();
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 16;
+    tex.anisotropy = 8;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = true;
-    document.fonts?.ready.then(() => {
-      draw();
-      tex.needsUpdate = true;
-    });
+    if (document.fonts && document.fonts.status !== "loaded") {
+      document.fonts.ready.then(() => {
+        draw();
+        tex.needsUpdate = true;
+      });
+    }
     return tex;
   }, [text, width, height, color, fontScale, letterSpacing, weight]);
 
@@ -1007,7 +1009,7 @@ function Chandelier({ position }: { position: [number, number, number] }) {
   const ref = useRef<THREE.Group>(null);
 
   useFrame((state) => {
-    if (!ref.current) return;
+    if (!ref.current || journeyProgress() > 0.25) return;
     ref.current.rotation.y = Math.sin(state.clock.getElapsedTime() * 0.15) * 0.08;
   });
 
@@ -1057,14 +1059,33 @@ function Chandelier({ position }: { position: [number, number, number] }) {
 function EntranceLight() {
   const keyRef = useRef<THREE.SpotLight>(null);
   const target = useMemo(() => new THREE.Object3D(), []);
+  const revealedAt = useRef<number | null>(null);
+  const finalUpdated = useRef(false);
 
   useEffect(() => {
-    if (keyRef.current) keyRef.current.shadow.autoUpdate = false;
+    if (keyRef.current) {
+      keyRef.current.shadow.autoUpdate = false;
+      keyRef.current.shadow.needsUpdate = true;
+    }
   }, []);
 
   useFrame(() => {
-    if (QUALITY.shadows && keyRef.current && journeyProgress() < 0.14) {
+    if (!QUALITY.shadows || !keyRef.current) return;
+    if (isWarming()) {
       keyRef.current.shadow.needsUpdate = true;
+      return;
+    }
+    if (!isSceneRevealed()) return;
+    if (revealedAt.current === null) {
+      revealedAt.current = performance.now();
+    }
+    // Re-render entrance shadows only while the doors are actively swinging open (~2.4s),
+    // rather than re-rendering a shadow map every frame while idle in zone 0.
+    if (performance.now() - revealedAt.current < 2400 && journeyProgress() < 0.14) {
+      keyRef.current.shadow.needsUpdate = true;
+    } else if (!finalUpdated.current) {
+      keyRef.current.shadow.needsUpdate = true;
+      finalUpdated.current = true;
     }
   });
 
@@ -1492,7 +1513,7 @@ function TheBeginning({ z }: { z: number }) {
   const waterRef = useRef<THREE.Mesh>(null);
 
   useFrame((state) => {
-    if (!waterRef.current) return;
+    if (!waterRef.current || Math.abs(state.camera.position.z - (z - 5.5)) > QUALITY.far + 4) return;
     waterRef.current.scale.setScalar(
       1 + Math.sin(state.clock.getElapsedTime() * 1.2) * 0.012
     );
@@ -1852,7 +1873,7 @@ function TheCraft({ z }: { z: number }) {
   }, [reference]);
 
   useFrame((state) => {
-    if (!lampGlowRef.current) return;
+    if (!lampGlowRef.current || Math.abs(state.camera.position.z - (z - 5.2)) > QUALITY.far + 4) return;
     const m = lampGlowRef.current.material as THREE.MeshBasicMaterial;
     m.opacity = 0.75 + Math.sin(state.clock.getElapsedTime() * 2.3) * 0.06;
   });
@@ -2411,12 +2432,12 @@ const PICTURE_MAX: [number, number] = [0.72, 0.96];
  * texture memory to show maybe 2MB of it. That is invisible on a desktop GPU
  * and very much not on a phone, which is where the low tier matters.
  */
-const PICTURE_TEX_W = { low: 512, mid: 768, high: 1024 }[QUALITY.tier];
+const PICTURE_TEX_W = { low: 512, mid: 768, high: 1280 }[QUALITY.tier];
 
 function downscalePicture(tex: THREE.Texture): THREE.Texture {
   const img = tex.image as (CanvasImageSource & { width: number; height: number }) | undefined;
   if (typeof document === "undefined" || !img?.width || img.width <= PICTURE_TEX_W) {
-    tex.anisotropy = 16;
+    tex.anisotropy = 8;
     return tex;
   }
   const canvas = document.createElement("canvas");
@@ -2432,7 +2453,7 @@ function downscalePicture(tex: THREE.Texture): THREE.Texture {
   // these files are shared with the product cards and the zone 05 portrait.
   const small = new THREE.CanvasTexture(canvas);
   small.colorSpace = THREE.SRGBColorSpace;
-  small.anisotropy = 16;
+  small.anisotropy = 8;
   small.minFilter = THREE.LinearMipmapLinearFilter;
   small.magFilter = THREE.LinearFilter;
   small.generateMipmaps = true;
@@ -2864,18 +2885,18 @@ const FILM_ALWAYS_ON = fullPreload();
  * scene still references it can send an empty video frame to WebKit's GPU.
  */
 function useAtelierFilm() {
-  const [near, setNear] = useState(FILM_ALWAYS_ON);
+  const [near, setNear] = useState(false);
   const [requested, setRequested] = useState(FILM_ALWAYS_ON);
   const [film, setFilm] = useState<THREE.VideoTexture | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
   const running = useShowroomStore((state) => state.running);
 
   useEffect(() => {
-    if (!running || FILM_ALWAYS_ON || !filmAllowed()) return;
+    if (!running || !filmAllowed()) return;
     const onScroll = () => {
       const p = journeyProgress();
-      const inRoom = p > 0.58 && p < 0.95;
-      setNear(inRoom);
+      const inRoom = p > 0.55 && p < 0.96;
+      setNear((prev) => (prev === inRoom ? prev : inRoom));
       if (inRoom) setRequested(true);
     };
     onScroll();
@@ -3346,18 +3367,20 @@ function YoursForever({ z }: { z: number }) {
   const finale = useTexture(finalePictures(), (textures) => {
     for (const t of Array.isArray(textures) ? textures : [textures]) {
       t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 16;
+      t.anisotropy = 8;
     }
   });
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     if (!lidRef.current) return;
-    const lidOpen = THREE.MathUtils.clamp((journeyProgress() - 0.84) / 0.05, 0, 1);
-    lidRef.current.rotation.x = THREE.MathUtils.lerp(
-      lidRef.current.rotation.x,
-      THREE.MathUtils.lerp(1.35, -0.3, lidOpen),
-      0.06
-    );
+    const p = journeyProgress();
+    if (p < 0.78 && Math.abs(lidRef.current.rotation.x - 1.35) < 0.001) return;
+    const lidOpen = THREE.MathUtils.clamp((p - 0.84) / 0.05, 0, 1);
+    const target = THREE.MathUtils.lerp(1.35, -0.3, lidOpen);
+    lidRef.current.rotation.x =
+      Math.abs(lidRef.current.rotation.x - target) < 0.001
+        ? target
+        : THREE.MathUtils.damp(lidRef.current.rotation.x, target, 3.5, Math.min(delta, MAX_STEP));
   });
 
   return (
@@ -3709,18 +3732,10 @@ export default function StorySection() {
 
       <GrandEntrance z={STORY_ROOM_Z[0]} />
       <TheBeginning z={STORY_ROOM_Z[1]} />
-      <Suspense fallback={null}>
-        <TheCraft z={STORY_ROOM_Z[2]} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <TheCollection z={STORY_ROOM_Z[3]} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <MadeForMoments z={STORY_ROOM_Z[4]} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <YoursForever z={STORY_ROOM_Z[5]} />
-      </Suspense>
+      <TheCraft z={STORY_ROOM_Z[2]} />
+      <TheCollection z={STORY_ROOM_Z[3]} />
+      <MadeForMoments z={STORY_ROOM_Z[4]} />
+      <YoursForever z={STORY_ROOM_Z[5]} />
     </group>
   );
 }

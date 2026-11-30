@@ -27,19 +27,17 @@ export default function ShowroomHost() {
     if (!active || initialized) return;
     const abort = new AbortController();
     const initialize = async () => {
-      // Parallelize fetching home-media, procedural texture generation, and
-      // dynamic chunk loading so they don't block each other serially.
-      const canvasChunkPromise = import("./3d/ShowroomCanvas");
-      const preloadModulePromise = import("./3d/preload");
+      await loadHomeMedia();
+      if (abort.signal.aborted) return;
+
+      // Prime all procedural .webp maps and media before importing ShowroomCanvas
+      // so module-level material clones in StoryRooms receive decoded images.
+      const { preloadTextures, preloadAssets } = await import("./3d/preload");
+      if (abort.signal.aborted) return;
 
       await Promise.all([
-        loadHomeMedia(),
-        (async () => {
-          const { preloadTextures } = await preloadModulePromise;
-          if (abort.signal.aborted) return;
-          await preloadTextures(abort.signal);
-        })(),
-        canvasChunkPromise,
+        preloadTextures(abort.signal),
+        preloadAssets?.(),
       ]);
 
       if (!abort.signal.aborted) setInitialized(true);

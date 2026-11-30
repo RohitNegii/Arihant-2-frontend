@@ -1,7 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { motion, useMotionValue, useSpring } from "framer-motion";
+
+const subscribePointer = (cb: () => void) => {
+  const mq = window.matchMedia("(pointer: fine)");
+  mq.addEventListener("change", cb);
+  return () => mq.removeEventListener("change", cb);
+};
 
 export default function MouseFollower() {
   const mouseX = useMotionValue(-100);
@@ -13,11 +19,12 @@ export default function MouseFollower() {
 
   const [isHovered, setIsHovered] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
-  const [hasFinePointer, setHasFinePointer] = useState(false);
-
-  useEffect(() => {
-    setHasFinePointer(window.matchMedia("(pointer: fine)").matches);
-  }, []);
+  const hasFinePointer = useSyncExternalStore(
+    subscribePointer,
+    () => window.matchMedia("(pointer: fine)").matches,
+    () => false
+  );
+  const visibleRef = useRef(false);
 
   useEffect(() => {
     if (!hasFinePointer) return;
@@ -25,7 +32,10 @@ export default function MouseFollower() {
     const moveCursor = (e: MouseEvent) => {
       mouseX.set(e.clientX);
       mouseY.set(e.clientY);
-      setIsVisible(true);
+      if (!visibleRef.current) {
+        visibleRef.current = true;
+        setIsVisible(true);
+      }
     };
 
     const HOVERABLE = "a, button, [role='button'], .hover-target";
@@ -55,14 +65,12 @@ export default function MouseFollower() {
     <>
       {/* Outer Glow Ring */}
       <motion.div
-        className="fixed top-0 left-0 rounded-full pointer-events-none z-[45]"
+        className="fixed top-0 left-0 w-6 h-6 rounded-full pointer-events-none z-[45]"
         style={{
           x: cursorX,
           y: cursorY,
           translateX: "-50%",
           translateY: "-50%",
-          width: isHovered ? 64 : 24,
-          height: isHovered ? 64 : 24,
           border: isHovered
             ? "1px solid rgba(255, 255, 255, 0.8)"
             : "1px solid rgba(212, 175, 55, 0.6)",
@@ -73,6 +81,7 @@ export default function MouseFollower() {
             ? "0 0 20px rgba(212, 175, 55, 0.3)"
             : "0 0 8px rgba(212, 175, 55, 0.1)",
         }}
+        animate={{ scale: isHovered ? 2.5 : 1 }}
         transition={{ type: "tween", ease: "backOut", duration: 0.2 }}
       />
       {/* Inner Dot */}

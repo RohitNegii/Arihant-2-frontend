@@ -34,7 +34,7 @@ const PRESETS: Record<QualityTier, Quality> = {
   },
   mid: {
     tier: "mid",
-    dpr: [1, 2],
+    dpr: [1, 1.5],
     shadows: true,
     shadowMapSize: 1024,
     texture: 0.75,
@@ -48,9 +48,9 @@ const PRESETS: Record<QualityTier, Quality> = {
   },
   high: {
     tier: "high",
-    dpr: [1, 2],
+    dpr: [1, 1.75],
     shadows: true,
-    shadowMapSize: 2048,
+    shadowMapSize: 1024,
     texture: 1,
     foliage: 1,
     sparkles: 80,

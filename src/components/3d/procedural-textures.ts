@@ -29,6 +29,8 @@ export const SLAB_TILE_W = 4.05;
 export const SLAB_TILE_D = 3.6;
 
 let loader: THREE.TextureLoader | null = null;
+const pendingTextureLoads: Promise<void>[] = [];
+
 function getLoader(): THREE.TextureLoader | null {
   if (!loader && hasDOM) {
     loader = new THREE.TextureLoader();
@@ -47,7 +49,25 @@ function loadTexture(
     const fallback = new THREE.Texture();
     return fallback;
   }
-  const tex = l.load(url);
+  let settle!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  pendingTextureLoads.push(ready);
+
+  const tex = l.load(
+    url,
+    (loaded) => {
+      const img = loaded.image as { decode?: () => Promise<void> } | undefined;
+      if (typeof img?.decode === "function") {
+        img.decode().then(settle, settle);
+      } else {
+        settle();
+      }
+    },
+    undefined,
+    () => settle()
+  );
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -57,6 +77,17 @@ function loadTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
   return tex;
+}
+
+/** Resolves once all initiated procedural `.webp` textures have downloaded and decoded. */
+export async function waitForProceduralTextures(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted || pendingTextureLoads.length === 0) return;
+  await Promise.race([
+    Promise.all(pendingTextureLoads),
+    new Promise<void>((resolve) => {
+      signal?.addEventListener("abort", () => resolve(), { once: true });
+    }),
+  ]);
 }
 
 let woodCache: SurfaceMaps | null | undefined;
